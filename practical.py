@@ -1,0 +1,32 @@
+"""Run after prepare_demo.py. Requires pandas, numpy, matplotlib and scikit-learn."""
+import pandas as pd
+import numpy as np
+from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.impute import SimpleImputer
+from sklearn.model_selection import train_test_split
+from sklearn.compose import make_column_transformer
+from sklearn.pipeline import make_pipeline
+from sklearn.linear_model import LogisticRegression
+
+df = pd.read_csv('internB_delivery_delays.csv').drop_duplicates()
+df['order_value'] = pd.to_numeric(df.order_value.astype(str).str.replace(r'INR|,', '', regex=True), errors='coerce')
+train, test = train_test_split(df, stratify=df.is_delayed, random_state=42, test_size=.2)
+train, val = train_test_split(train, stratify=train.is_delayed, random_state=42, test_size=.25)
+num = ['distance_km', 'order_value']
+cat = ['product_category', 'warehouse_zone', 'payment_mode', 'courier_partner']
+q1, q3 = train[num].quantile(.25), train[num].quantile(.75)
+print('Missing', train.isna().sum(), 'IQR flags', ((train[num]<q1-1.5*(q3-q1)) | (train[num]>q3+1.5*(q3-q1))).sum())
+
+def features():
+    return make_column_transformer(
+        (make_pipeline(SimpleImputer(strategy='median'), StandardScaler()), num),
+        (make_pipeline(SimpleImputer(strategy='most_frequent'), OneHotEncoder(handle_unknown='ignore')), cat))
+
+for label, source in [('valid', train), ('leaky demonstration', pd.concat([train, val]))]:
+    prep = features().fit(source)
+    clf = LogisticRegression().fit(prep.transform(train), train.is_delayed)
+    print(label, 'validation accuracy', clf.score(prep.transform(val), val.is_delayed))
+print('Including validation rows changes fitted statistics even when scores tie.')
+model = make_pipeline(features(), LogisticRegression()).fit(train, train.is_delayed)
+assert set(model.classes_) == {0, 1}
+print('Held-out accuracy', model.score(test, test.is_delayed))
