@@ -22,11 +22,19 @@ def features():
         (make_pipeline(SimpleImputer(strategy='median'), StandardScaler()), num),
         (make_pipeline(SimpleImputer(strategy='most_frequent'), OneHotEncoder(handle_unknown='ignore')), cat))
 
+# Keep outcome fields away from the estimator, even if supplied in the CSV.
+selected = num + cat
+assert set(train.index).isdisjoint(val.index) and set(train.index).isdisjoint(test.index)
 for label, source in [('valid', train), ('leaky demonstration', pd.concat([train, val]))]:
-    prep = features().fit(source)
+    prep = features().fit(source[selected])
+    imputer, scaler = prep.transformers_[0][1].steps
+    print(label, 'medians', imputer[1].statistics_, 'means', scaler[1].mean_)
+    if label == 'valid':
+        np.testing.assert_allclose(imputer[1].statistics_, train[num].median())
+        np.testing.assert_allclose(scaler[1].mean_, train[num].fillna(train[num].median()).mean())
     clf = LogisticRegression().fit(prep.transform(train), train.is_delayed)
     print(label, 'validation accuracy', clf.score(prep.transform(val), val.is_delayed))
 print('Including validation rows changes fitted statistics even when scores tie.')
-model = make_pipeline(features(), LogisticRegression()).fit(train, train.is_delayed)
+model = make_pipeline(features(), LogisticRegression()).fit(train[selected], train.is_delayed)
 assert set(model.classes_) == {0, 1}
-print('Held-out accuracy', model.score(test, test.is_delayed))
+print('Held-out accuracy', model.score(test[selected], test.is_delayed))
