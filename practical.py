@@ -8,8 +8,14 @@ from sklearn.compose import make_column_transformer
 from sklearn.pipeline import make_pipeline
 from sklearn.linear_model import LogisticRegression
 
-df = pd.read_csv('internB_delivery_delays.csv').drop_duplicates()
+df = pd.read_csv('internB_delivery_delays.csv')
+if not df.is_delayed.isin([0, 1]).all() or df.is_delayed.nunique() != 2:
+    raise ValueError('Expected both binary classes and no missing targets')
 df['order_value'] = pd.to_numeric(df.order_value.astype(str).str.replace(r'INR|,', '', regex=True), errors='coerce')
+# Normalize first so INR 1,000 and 1000 do not cross the split as separate records.
+before = len(df)
+df = df.drop_duplicates()
+print('Duplicate records removed after currency cleanup', before-len(df))
 train, test = train_test_split(df, stratify=df.is_delayed, random_state=42, test_size=.2)
 train, val = train_test_split(train, stratify=train.is_delayed, random_state=42, test_size=.25)
 num = ['distance_km', 'order_value']
